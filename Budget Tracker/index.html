@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Budget Tracker — Income & Expenses</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com">
+  <style>
+    :root{--bg:#f6f8fb;--card:#ffffff;--muted:#6b7380;--accent:#2563eb;--danger:#ef4444;--income:#10b981}
+    *{box-sizing:border-box;font-family:Inter,system-ui,Segoe UI,Roboto,Arial}
+    body{margin:0;background:var(--bg);color:#0f1724;padding:18px}
+    .wrap{max-width:1100px;margin:12px auto;display:grid;grid-template-columns:360px 1fr;gap:16px}
+    .card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 18px rgba(16,24,40,0.04);}
+    h2{margin:0 0 10px;font-size:16px}
+    label{display:block;font-size:13px;color:var(--muted);margin-top:8px}
+    input,select{width:100%;padding:8px 10px;border-radius:8px;border:1px solid #e6eef6;margin-top:6px}
+    .row{display:flex;gap:8px}
+    .btn{padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:white;cursor:pointer}
+    .ghost{background:transparent;border:1px solid rgba(15,23,36,0.06);color:var(--muted)}
+    .list{margin-top:12px;max-height:320px;overflow:auto}
+    .entry{display:flex;justify-content:space-between;padding:10px;border-radius:8px;margin-bottom:8px;background:#f8fafc}
+    .entry .meta{font-size:13px;color:var(--muted)}
+    .totals{display:flex;gap:12px;margin-top:12px}
+    .chip{padding:8px;border-radius:8px;background:#f1f5f9;font-weight:700}
+    .controls{display:flex;gap:8px;align-items:center}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{padding:8px;border-bottom:1px solid #eef2ff;text-align:left}
+    .right{text-align:right}
+    .small{font-size:13px;color:var(--muted)}
+    .flex-between{display:flex;justify-content:space-between;align-items:center}
+    .actions{display:flex;gap:8px;margin-top:10px}
+    .export{background:#111827;color:white;padding:8px;border-radius:8px}
+    @media(max-width:880px){.wrap{grid-template-columns:1fr}} 
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <div class="flex-between">
+        <h2>Budget Tracker</h2>
+        <div class="small">LocalStorage • Pie chart</div>
+      </div>
+
+      <label>Type</label>
+      <select id="type">
+        <option value="expense">Expense</option>
+        <option value="income">Income</option>
+      </select>
+
+      <label>Category</label>
+      <select id="category">
+        <option>Food</option>
+        <option>Transport</option>
+        <option>Shopping</option>
+        <option>Salary</option>
+        <option>Investment</option>
+        <option>Other</option>
+      </select>
+
+      <label>Amount (₹)</label>
+      <input type="number" id="amount" placeholder="1000" />
+
+      <label>Date</label>
+      <input type="date" id="date" />
+
+      <label>Description (optional)</label>
+      <input type="text" id="desc" placeholder="Lunch, Uber..." />
+
+      <div class="actions">
+        <button class="btn" id="addBtn">Add Entry</button>
+        <button class="ghost" id="clearBtn">Clear All</button>
+      </div>
+
+      <div class="totals">
+        <div class="chip">Income: <span id="incSum">0</span></div>
+        <div class="chip">Expenses: <span id="expSum">0</span></div>
+        <div class="chip">Balance: <span id="balSum">0</span></div>
+      </div>
+
+      <div style="margin-top:12px" class="small">View:</div>
+      <div class="controls" style="margin-top:6px">
+        <select id="viewMode">
+          <option value="month">Monthly</option>
+          <option value="day">Daily</option>
+          <option value="all">All</option>
+        </select>
+        <input type="month" id="monthPicker" style="width:150px" />
+        <input type="date" id="dayPicker" style="width:150px;display:none" />
+      </div>
+
+      <div style="margin-top:12px" class="small">Search / Filter by text:</div>
+      <input id="search" placeholder="search description or category" />
+
+      <div class="list" id="entries"></div>
+
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button class="export" id="exportJson">Export JSON</button>
+        <button class="ghost" id="importBtn">Import JSON</button>
+        <input type="file" id="fileInput" style="display:none" accept="application/json" />
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="flex-between">
+        <h2>Overview</h2>
+        <div class="small">Category breakdown</div>
+      </div>
+
+      <canvas id="pieChart" style="width:100%;max-height:340px"></canvas>
+
+      <h3 style="font-size:14px;margin-top:12px">Entries</h3>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Desc</th><th>Category</th><th class="right">Amount</th></tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    // Simple budget tracker using localStorage
+    const STORAGE_KEY = 'budget_entries_v1';
+    let entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+
+    const els = {
+      type: document.getElementById('type'),
+      category: document.getElementById('category'),
+      amount: document.getElementById('amount'),
+      date: document.getElementById('date'),
+      desc: document.getElementById('desc'),
+      addBtn: document.getElementById('addBtn'),
+      clearBtn: document.getElementById('clearBtn'),
+      entriesWrap: document.getElementById('entries'),
+      incSum: document.getElementById('incSum'),
+      expSum: document.getElementById('expSum'),
+      balSum: document.getElementById('balSum'),
+      viewMode: document.getElementById('viewMode'),
+      monthPicker: document.getElementById('monthPicker'),
+      dayPicker: document.getElementById('dayPicker'),
+      tableBody: document.getElementById('tableBody'),
+      search: document.getElementById('search'),
+      exportJson: document.getElementById('exportJson'),
+      importBtn: document.getElementById('importBtn'),
+      fileInput: document.getElementById('fileInput')
+    };
+
+    // set default date to today
+    els.date.value = new Date().toISOString().slice(0,10);
+    els.monthPicker.value = new Date().toISOString().slice(0,7);
+    els.dayPicker.value = new Date().toISOString().slice(0,10);
+
+    function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(entries)); }
+
+    function addEntry(){
+      const amt = parseFloat(els.amount.value);
+      if(!amt || isNaN(amt)) { alert('Enter a valid amount'); return; }
+      const e = {
+        id: Date.now(),
+        type: els.type.value,
+        category: els.category.value,
+        amount: Math.abs(amt),
+        date: els.date.value,
+        desc: els.desc.value || ''
+      };
+      entries.push(e); save(); render(); clearForm();
+    }
+
+    function clearForm(){ els.amount.value=''; els.desc.value=''; els.type.value='expense'; }
+
+    function clearAll(){ if(!confirm('Clear all entries?')) return; entries=[]; save(); render(); }
+
+    function deleteEntry(id){ entries = entries.filter(x=>x.id!==id); save(); render(); }
+
+    function formatDate(d){ return new Date(d).toLocaleDateString(); }
+
+    function filterEntries(){
+      const mode = els.viewMode.value;
+      const q = els.search.value.trim().toLowerCase();
+      let list = entries.slice();
+      if(mode==='month'){
+        const m = els.monthPicker.value; // YYYY-MM
+        list = list.filter(x=> x.date.slice(0,7) === m );
+      } else if(mode==='day'){
+        const d = els.dayPicker.value; // YYYY-MM-DD
+        list = list.filter(x=> x.date === d );
+      }
+      if(q){ list = list.filter(x=> x.desc.toLowerCase().includes(q) || x.category.toLowerCase().includes(q)); }
+      // sort desc by date
+      list.sort((a,b)=> new Date(b.date) - new Date(a.date) || b.id - a.id);
+      return list;
+    }
+
+    function render(){
+      const list = filterEntries();
+      // entries list
+      els.entriesWrap.innerHTML = list.map(it=>`
+        <div class="entry">
+          <div>
+            <div style="font-weight:700">${it.category} <span class="small">• ${it.type}</span></div>
+            <div class="meta">${formatDate(it.date)} — ${it.desc}</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-weight:800;color:${it.type==='income'? 'var(--income)' : 'var(--danger)'}">₹ ${it.amount.toFixed(2)}</div>
+            <div style="margin-top:8px"><button class="ghost" onclick="deleteEntry(${it.id})">Delete</button></div>
+          </div>
+        </div>
+      `).join('') || '<div class="small" style="padding:8px">No entries for this view.</div>';
+
+      // table
+      els.tableBody.innerHTML = list.map(it=>`<tr><td>${formatDate(it.date)}</td><td>${it.desc}</td><td>${it.category}</td><td class="right">${it.type==='income'? '+' : '-'} ₹ ${it.amount.toFixed(2)}</td></tr>`).join('');
+
+      // sums
+      const visible = filterEntries();
+      const inc = visible.filter(x=> x.type==='income').reduce((s,x)=>s+x.amount,0);
+      const exp = visible.filter(x=> x.type==='expense').reduce((s,x)=>s+x.amount,0);
+      els.incSum.textContent = '₹ '+inc.toFixed(2);
+      els.expSum.textContent = '₹ '+exp.toFixed(2);
+      els.balSum.textContent = '₹ '+(inc - exp).toFixed(2);
+
+      updateChart(visible);
+    }
+
+    // Chart.js pie
+    const ctx = document.getElementById('pieChart').getContext('2d');
+    let pie;
+    function updateChart(list){
+      // group by category (expenses only to show where money goes)
+      const map = {};
+      list.forEach(it=>{
+        const k = it.category + (it.type==='income'? ' (Income)' : '');
+        map[k] = (map[k] || 0) + it.amount;
+      });
+      const labels = Object.keys(map);
+      const data = labels.map(l=> map[l]);
+
+      if(pie){ pie.data.labels = labels; pie.data.datasets[0].data = data; pie.update(); }
+      else{
+        pie = new Chart(ctx, {
+          type: 'pie',
+          data: { labels, datasets: [{ data, backgroundColor: undefined }] },
+          options: { plugins: { legend: { position: 'bottom' } } }
+        });
+      }
+    }
+
+    // export / import
+    function exportJSON(){
+      const blob = new Blob([JSON.stringify(entries, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'budget-entries.json'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    }
+
+    function importJSON(file){
+      const reader = new FileReader();
+      reader.onload = e => {
+        try{ const data = JSON.parse(e.target.result); if(Array.isArray(data)){ entries = data; save(); render(); alert('Imported entries'); } else alert('Invalid JSON'); }
+        catch(err){ alert('Import failed: ' + err.message); }
+      };
+      reader.readAsText(file);
+    }
+
+    // wire events
+    els.addBtn.addEventListener('click', addEntry);
+    els.clearBtn.addEventListener('click', clearAll);
+    els.viewMode.addEventListener('change', e=>{
+      els.monthPicker.style.display = e.target.value==='month' ? '' : 'none';
+      els.dayPicker.style.display = e.target.value==='day' ? '' : 'none';
+      render();
+    });
+    els.monthPicker.addEventListener('change', render);
+    els.dayPicker.addEventListener('change', render);
+    els.search.addEventListener('input', render);
+    els.exportJson.addEventListener('click', exportJSON);
+    els.importBtn.addEventListener('click', ()=> els.fileInput.click());
+    els.fileInput.addEventListener('change', (ev)=>{ if(ev.target.files.length) importJSON(ev.target.files[0]); ev.target.value=''; });
+
+    // expose deleteEntry to global for inline onclick in generated HTML
+    window.deleteEntry = deleteEntry;
+
+    // initial render
+    render();
+  </script>
+</body>
+</html>
